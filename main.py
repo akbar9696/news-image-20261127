@@ -1,54 +1,60 @@
-"""Entry point for news-image-20261127 (Python 3.13, stdlib only).
+"""Ship the front page for news-image-20261127.
 
 Final entry.png sha256:
-58aa34c848e52283bf6576a49bbd537176396777bf6e448eb859e6c657957be9
-(148148 bytes, 1024x1024, drawn by generate.py from the six verified
-stories of Friday 27 November 2026; main.py only validates and copies it.)
+3c5dcd603403e1d83fbf5e65306a884520757adc8bbafe2210147ebd4572a06e
+(115588 bytes, 1024x1024, drawn by generate.py from the six verified
+stories of Friday 27 November 2026; this file only checks and copies it.)
 
-Copies the pre-drawn front page (entry.png, in this repository) to the
-output directory the harness provides, after checking it is a real PNG
-of at most 1 MiB and at most 1024 by 1024 pixels. No network, no
-randomness: the same input bytes always produce the same output bytes.
+The finished page lives in this folder as entry.png (drawn by
+generate.py). This program only checks that file and hands it to the
+harness: it must be a real PNG, no bigger than 1 MiB, exactly
+1024 by 1024, and the copy written to the output folder must match
+the source byte for byte. Python 3.13, standard library only,
+no network and no randomness.
 """
+
 import os
-import shutil
-import struct
 import sys
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, "entry.png")
-MAX_BYTES = 1048576
-MAX_SIDE = 1024
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-
-
-def read_and_check(path):
-    with open(path, "rb") as handle:
-        data = handle.read()
-    if len(data) > MAX_BYTES:
-        raise SystemExit("entry.png exceeds 1 MiB: %d bytes" % len(data))
-    if not data.startswith(PNG_MAGIC):
-        raise SystemExit("entry.png is not a PNG file")
-    if len(data) < 33 or data[12:16] != b"IHDR":
-        raise SystemExit("entry.png has no IHDR chunk")
-    width, height = struct.unpack(">II", data[16:24])
-    if width > MAX_SIDE or height > MAX_SIDE:
-        raise SystemExit("entry.png is %dx%d, over 1024x1024" % (width, height))
-    if width != 1024 or height != 1024:
-        raise SystemExit("entry.png must be 1024x1024, got %dx%d" % (width, height))
-    return data
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE / "entry.png"
+LIMIT = 1_048_576
+EDGE = 1024
+SIGNATURE = bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
 
 
-def main():
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or os.environ.get("OUTPUT_DIR") or "/output"
-    os.makedirs(out_dir, exist_ok=True)
-    data = read_and_check(SOURCE)
-    target = os.path.join(out_dir, "entry.png")
-    with open(target, "wb") as handle:
-        handle.write(data)
-    print("wrote %s (%d bytes, 1024x1024)" % (target, len(data)))
+def fail(message):
+    raise SystemExit("entry check failed: " + message)
+
+
+def load_png():
+    try:
+        blob = SOURCE.read_bytes()
+    except OSError as exc:
+        fail("cannot read entry.png (%s)" % exc)
+    if len(blob) > LIMIT:
+        fail("entry.png is %d bytes, over the 1 MiB limit" % len(blob))
+    if not blob.startswith(SIGNATURE):
+        fail("entry.png does not start with the PNG signature")
+    if blob[12:16] != b"IHDR":
+        fail("entry.png has no IHDR chunk where one belongs")
+    width_px = int.from_bytes(blob[16:20], "big")
+    height_px = int.from_bytes(blob[20:24], "big")
+    if (width_px, height_px) != (EDGE, EDGE):
+        fail("entry.png is %dx%d, expected 1024x1024"
+             % (width_px, height_px))
+    return blob
+
+
+def deliver(blob):
+    target_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    Path(target_dir).mkdir(parents=True, exist_ok=True)
+    target = Path(target_dir) / "entry.png"
+    target.write_bytes(blob)
+    print("wrote %s (%d bytes, 1024x1024)" % (target, len(blob)))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(deliver(load_png()))
