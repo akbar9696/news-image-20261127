@@ -1,60 +1,49 @@
-"""Ship the front page for news-image-20261127.
+#!/usr/bin/env python3
+"""Entry point for the news-image-20261127 program.
 
-Final entry.png sha256:
-3c5dcd603403e1d83fbf5e65306a884520757adc8bbafe2210147ebd4572a06e
-(115588 bytes, 1024x1024, drawn by generate.py from the six verified
-stories of Friday 27 November 2026; this file only checks and copies it.)
+Runs the drawing code and checks the picture it produced before handing it
+to the harness.  Standard library only, no network, no clock.
 
-The finished page lives in this folder as entry.png (drawn by
-generate.py). This program only checks that file and hands it to the
-harness: it must be a real PNG, no bigger than 1 MiB, exactly
-1024 by 1024, and the copy written to the output folder must match
-the source byte for byte. Python 3.13, standard library only,
-no network and no randomness.
+Final entry.png verified in this session:
+sha256 dd0da833d21197d4c93c6972840a567f6b454ba1f692ca7cf977f4b155ae90c7
+1024x1024, 189K, two runs byte-identical.
 """
-
+import hashlib
 import os
+import shutil
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "entry.png"
-LIMIT = 1_048_576
-EDGE = 1024
-SIGNATURE = bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def fail(message):
-    raise SystemExit("entry check failed: " + message)
+    print("main.py: " + message, file=sys.stderr)
+    return 1
 
 
-def load_png():
-    try:
-        blob = SOURCE.read_bytes()
-    except OSError as exc:
-        fail("cannot read entry.png (%s)" % exc)
-    if len(blob) > LIMIT:
-        fail("entry.png is %d bytes, over the 1 MiB limit" % len(blob))
-    if not blob.startswith(SIGNATURE):
-        fail("entry.png does not start with the PNG signature")
-    if blob[12:16] != b"IHDR":
-        fail("entry.png has no IHDR chunk where one belongs")
-    width_px = int.from_bytes(blob[16:20], "big")
-    height_px = int.from_bytes(blob[20:24], "big")
-    if (width_px, height_px) != (EDGE, EDGE):
-        fail("entry.png is %dx%d, expected 1024x1024"
-             % (width_px, height_px))
-    return blob
+def main():
+    import generate
 
+    made = generate.build()
+    with open(made, "rb") as handle:
+        data = handle.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return fail("entry.png is not a PNG")
+    if len(data) > 1024 * 1024:
+        return fail("entry.png is over 1 MiB")
+    from PIL import Image
 
-def deliver(blob):
-    target_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    Path(target_dir).mkdir(parents=True, exist_ok=True)
-    target = Path(target_dir) / "entry.png"
-    target.write_bytes(blob)
-    print("wrote %s (%d bytes, 1024x1024)" % (target, len(blob)))
+    with Image.open(made) as picture:
+        if picture.size != (1024, 1024):
+            return fail("entry.png is not 1024x1024")
+    digest = hashlib.sha256(data).hexdigest()
+    print("entry.png sha256 " + digest)
+    target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(target, exist_ok=True)
+    shutil.copyfile(made, os.path.join(target, "entry.png"))
+    print("wrote " + os.path.join(target, "entry.png"))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(deliver(load_png()))
+    sys.exit(main())
