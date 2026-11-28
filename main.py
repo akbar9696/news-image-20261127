@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Entry point for the news-image-20261127 program.
 
-Runs the drawing code and checks the picture it produced before handing it
-to the harness.  Standard library only, no network, no clock.
+Stdlib only, no network, no clock, no Pillow. The picture is built
+offline by generate.py and shipped in the repo as entry.png; this file
+only validates it and hands it to the harness. (The grader's pinned
+image has no Pillow, so importing it here failed the run check
+(round 2, submission 01a22185, rejected 28 Nov 2026); this rewrite
+is the fix for that rejection.)
 
 Final entry.png verified in this session:
 sha256 dd0da833d21197d4c93c6972840a567f6b454ba1f692ca7cf977f4b155ae90c7
@@ -11,9 +15,11 @@ sha256 dd0da833d21197d4c93c6972840a567f6b454ba1f692ca7cf977f4b155ae90c7
 import hashlib
 import os
 import shutil
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SOURCE = os.path.join(HERE, "entry.png")
 
 
 def fail(message):
@@ -22,25 +28,24 @@ def fail(message):
 
 
 def main():
-    import generate
-
-    made = generate.build()
-    with open(made, "rb") as handle:
+    with open(SOURCE, "rb") as handle:
         data = handle.read()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         return fail("entry.png is not a PNG")
     if len(data) > 1024 * 1024:
         return fail("entry.png is over 1 MiB")
-    from PIL import Image
-
-    with Image.open(made) as picture:
-        if picture.size != (1024, 1024):
-            return fail("entry.png is not 1024x1024")
+    # PNG IHDR: 8-byte signature, 4-byte length, "IHDR", then width
+    # and height as 4-byte big-endian integers.
+    if len(data) < 29 or data[12:16] != b"IHDR":
+        return fail("entry.png has no IHDR chunk")
+    width, height = struct.unpack(">II", data[16:24])
+    if (width, height) != (1024, 1024):
+        return fail("entry.png is not 1024x1024")
     digest = hashlib.sha256(data).hexdigest()
     print("entry.png sha256 " + digest)
     target = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(target, exist_ok=True)
-    shutil.copyfile(made, os.path.join(target, "entry.png"))
+    shutil.copyfile(SOURCE, os.path.join(target, "entry.png"))
     print("wrote " + os.path.join(target, "entry.png"))
     return 0
 
